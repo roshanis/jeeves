@@ -13,6 +13,8 @@ it('requires integrity migration before signing and preserves legacy no-packet b
  try{
   const journal=JSON.parse(await readFile('drizzle/meta/_journal.json','utf8'));
   for(const entry of journal.entries.filter((e:{idx:number})=>e.idx<11)) await client.exec(await readFile(`drizzle/${entry.tag}.sql`,'utf8'));
+  // The initiatives row the code reads today has 0021's requester_id; this test is about 0011/0012, not 0021.
+  await client.exec('ALTER TABLE "initiatives" ADD COLUMN "requester_id" text');
   const now=new Date();
   await db.insert(schema.initiatives).values({id:'i',slug:'legacy',title:'Legacy',requester:'Priya Raman',workspaceId:'w',state:'in_review',createdAt:now,updatedAt:now});
   await db.insert(schema.intakeVersions).values({id:'iv',initiativeId:'i',version:1,fields:{},missing:[],createdAt:now});

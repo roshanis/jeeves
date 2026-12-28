@@ -5,7 +5,9 @@
 --
 -- Numbered 0021 because 0016-0020 are reserved by the review PRs stacked on
 -- the production branch (#32, #37). Its journal `when` is above theirs, so it
--- applies after them whichever lands first.
+-- sorts after them whichever PR lands first. drizzle skips an entry whose
+-- `when` is below the newest one applied, so no database may be migrated
+-- with this file before 0016-0020 are in the journal too.
 --
 -- users
 --   One row per person who may sign in to a production install. Roles are
