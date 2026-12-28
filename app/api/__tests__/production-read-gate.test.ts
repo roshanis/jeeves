@@ -145,6 +145,14 @@ const ROUTE_ALLOW_LIST: Record<string, { kind: "public" | "door"; why: string }>
     kind: "door",
     why: "scheduled synthetic-telemetry monitor, gated by CRON_SECRET in demo; 404 in production",
   },
+  "app/api/auth/sign-in/route.ts": {
+    kind: "public",
+    why: "starts single sign-on for a visitor who has no session yet; reads no data, 404 in the demo",
+  },
+  "app/api/auth/callback/route.ts": {
+    kind: "public",
+    why: "the identity provider's redirect back; it creates the session, so it cannot require one; 404 in the demo",
+  },
 };
 
 /** Pages outside the console group, each with the reason it needs no viewer. */
