@@ -7,6 +7,8 @@
  * plan.md AGENTS.md hard rule 4/5 — authoritative state lives in app code).
  */
 import type { Actor, Domain } from "../domain/types";
+import { isDemoMode } from "../config/deployment-mode";
+import type { FastLanePolicy } from "../approval/eligibility";
 
 import { DEMO_PERSONA_DIRECTORY, reviewerDomainForPersona } from "../demo/personas";
 import type { PersonaKey } from "../demo/personas";
@@ -88,12 +90,47 @@ export function displayNameFor(idOrName: string): string {
   return idOrName;
 }
 
+/**
+ * Did this actor create the initiative? Rows written since migration 0021
+ * carry the creator's stable id, and ownership compares that, because two
+ * people can share a display name. Older rows and seeded demo rows have only
+ * the display name, so they keep the name match.
+ */
+export function ownsInitiative(
+  actor: Actor,
+  initiative: { requester: string; requesterId?: string | null },
+): boolean {
+  if (initiative.requesterId) return initiative.requesterId === actor.id;
+  return (isPersonaKey(actor.id) ? ACTOR_DIRECTORY[actor.id].name : actor.id) === initiative.requester;
+}
+
 /** system pseudo-actor for automated transitions (triage, fast-lane). */
 export const SYSTEM_ACTOR: Actor = { id: "system", role: "system" };
 
 /** Resolve the standing reviewer assignment; callers still enforce reviewer role. */
 export function reviewerDomainFor(actorId: string): Domain | null {
   return reviewerDomainForPersona(actorId);
+}
+
+/**
+ * The domain this actor reviews: a signed-in user's own assignment
+ * (`actor.reviewerDomain`, from the users row), else a demo persona's
+ * standing one. A production user's id is never a persona key, so the
+ * fallback finds nothing for them.
+ */
+export function assignedReviewerDomain(actor: Actor): Domain | null {
+  return actor.reviewerDomain !== undefined ? actor.reviewerDomain : reviewerDomainFor(actor.id);
+}
+
+/**
+ * The standing fast-lane authority this process may approve under, or null.
+ * The demo's FL-2026-01 names the fictional Angela Torres, so it exists in
+ * demo only. A production install has none until a customer-owned policy
+ * with a real accountable approver is configured, and every initiative takes
+ * human review.
+ */
+export function standingFastLanePolicy(): FastLanePolicy | null {
+  return isDemoMode() ? FAST_LANE_POLICY : null;
 }
 
 /**

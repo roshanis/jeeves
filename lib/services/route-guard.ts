@@ -27,7 +27,8 @@ import { resolveWorkspaceCookieSecret } from "../security/workspace-cookie";
 import { getDb } from "../db/client";
 import { BodyReadError, DEFAULT_BODY_MAX_BYTES, readJsonBody } from "../http/read-json-body";
 import { redactDbError } from "../db/redact-error";
-import { sessions } from "../db/schema";
+import { installation, sessions } from "../db/schema";
+import { resolveUserSession } from "./users";
 import { READ_ONLY_PREVIEW_MESSAGE, resolveDataProviderMode } from "../data/provider-mode";
 
 // Sessions, budgets and rate limits live in Postgres across server instances.
@@ -366,15 +367,16 @@ export interface ResolvedSession {
  * comes from the server-side persona directory keyed by the token — never
  * from anything in the request body (task brief §4).
  *
- * Production resolves nothing: every row in `sessions` today is a persona or
+ * Production never reads `sessions`: every row there is a persona or
  * `public:` session, and neither exists in production, so a row that survives
  * from a demo database (or is written by hand) must not authenticate anyone.
- * The request is simply unauthenticated. Real sign-in sessions replace this
- * branch when SSO lands; until then production has no valid session.
+ * Production resolves `user_sessions` instead (lib/services/users.ts): a
+ * signed-in user of this install, in the installation's organisation
+ * workspace. No organisation workspace on the stamp means nobody is signed in.
  */
 export async function resolveSession(token: string | null): Promise<ResolvedSession> {
   if (!token) return { actor: null, workspaceId: null };
-  if (isProductionMode()) return { actor: null, workspaceId: null };
+  if (isProductionMode()) return resolveProductionSession(token);
 
   const [session] = await getDb()
     .select({
@@ -401,6 +403,31 @@ export async function resolveSession(token: string | null): Promise<ResolvedSess
     return { actor: null, workspaceId: null };
   }
   return { actor: resolveActor(session.personaKey), workspaceId: session.workspaceId ?? null };
+}
+
+/**
+ * The workspace every production user works in: the installation stamp's
+ * organisation workspace. A production install serves one organisation, so
+ * all its users share one workspace and see one another's work, which the
+ * roles and the lifecycle then govern. Read per request (one row, primary
+ * key); a stamp that is missing, not production, or has no organisation
+ * workspace signs nobody in.
+ */
+async function productionWorkspaceId(): Promise<string | null> {
+  const [stamp] = await getDb()
+    .select({ deployMode: installation.deployMode, orgWorkspaceId: installation.orgWorkspaceId })
+    .from(installation)
+    .limit(1);
+  if (!stamp || stamp.deployMode !== "production") return null;
+  return stamp.orgWorkspaceId?.trim() || null;
+}
+
+async function resolveProductionSession(token: string): Promise<ResolvedSession> {
+  const resolved = await resolveUserSession(getDb(), token);
+  if (!resolved) return { actor: null, workspaceId: null };
+  const workspaceId = await productionWorkspaceId();
+  if (!workspaceId) return { actor: null, workspaceId: null };
+  return { actor: resolved.actor, workspaceId };
 }
 
 /** Delete exactly one session row by token. The driver error embeds the bound token; never let it reach the log. */

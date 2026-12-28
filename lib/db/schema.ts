@@ -54,6 +54,10 @@ export const initiatives = pgTable("initiatives", {
   // DataProvider's `viewerWorkspaceId` (lib/data/provider.ts) — omitting it
   // preserves today's behavior exactly. See drizzle/0004_initiatives_workspace.sql.
   workspaceId: text("workspace_id"),
+  // Stable id of the actor who created the draft (migration 0021). `requester`
+  // is the display name; ownership and separation of duties compare this id.
+  // Null on rows written before 0021 and on seeded demo rows.
+  requesterId: text("requester_id"),
 });
 
 export const intakeVersions = pgTable(
@@ -345,6 +349,35 @@ export const sessions = pgTable("sessions", {
   token: text("token").primaryKey(),
   personaKey: text("persona_key").notNull(),
   workspaceId: text("workspace_id").notNull(),
+  expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/* -------------------------------------------------------------------------
+ * Production identity (migration 0021) — real users and their sign-in
+ * sessions. Separate from `sessions`, which holds demo persona and public
+ * submitter sessions and never authenticates anyone in production.
+ * `user_sessions.token_hash` is the SHA-256 of the bearer value; the value
+ * itself is never stored.
+ * ---------------------------------------------------------------------- */
+
+export const users = pgTable("users", {
+  id: text("id").primaryKey(),
+  email: text("email").notNull(),
+  displayName: text("display_name").notNull(),
+  role: text("role").notNull(), // requester | reviewer | approver | admin | program
+  reviewerDomain: text("reviewer_domain"), // Domain, set exactly when role = reviewer
+  status: text("status").notNull().default("active"), // active | disabled
+  idpIssuer: text("idp_issuer"),
+  idpSubject: text("idp_subject"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  disabledAt: timestamp("disabled_at", { withTimezone: true }),
+});
+
+export const userSessions = pgTable("user_sessions", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id),
   expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });

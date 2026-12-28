@@ -10,7 +10,9 @@ Two deployment shapes read the same code:
 
 - **Demo** — `JEEVES_MODE=demo`: public playground plus the real-request door.
 - **Production** — `JEEVES_MODE` unset (or anything but `demo`): a single-tenant
-  install. Every demo door answers 404. Customer sign-in is not built yet.
+  install. Every demo door answers 404. Users and their sessions exist
+  (see "Production users" below); sign-in through the customer's identity
+  provider is not built yet.
 
 "Build" means the value is inlined when `next build` runs and a runtime change
 has no effect. Secrets are marked; never log or commit them.
@@ -77,7 +79,28 @@ driver will actually do, not by what the URL looks like.
 | `JEEVES_COOKIE_SECRET` | recommended | **required, 32+ characters** | runtime | yes | none | Signs the browser workspace cookie (`openssl rand -hex 32`). Demo with it blank falls back to a key derived from `DEMO_PASSCODE`; production does not. | `lib/security/workspace-cookie.ts`, `lib/config/deployment-mode.ts` |
 | `DEMO_PASSCODE` | deprecated | ignored | runtime | yes | none | There is no passcode gate. Only the legacy seed for the cookie key when `JEEVES_COOKIE_SECRET` is blank, in demo. | `lib/security/workspace-cookie.ts` |
 | `APP_BASE_URL` | unused | **required** | runtime | no | none | Absolute `https` URL of this install, no credentials. Production metadata and canonical links. | `lib/config/site-metadata.ts`, `lib/config/deployment-mode.ts` |
-| `JEEVES_TENANT_ID` | unused | **required** | runtime | no | none | Identifier of the organisation this install serves. | `lib/config/deployment-mode.ts` |
+| `JEEVES_TENANT_ID` | unused | **required** | runtime | no | none | Identifier of the organisation this install serves. `npm run users -- add` binds a fresh installation to the workspace `org-<JEEVES_TENANT_ID>` (lower-case letters, digits and hyphens). | `lib/config/deployment-mode.ts`, `scripts/users.ts` |
+
+### Production users
+
+A production install signs in real people, never personas. Each person is one
+row in `users` (migration 0021) with one role: `requester`, `reviewer` (with
+one domain), `approver`, `admin` or `program`. The operator manages them with
+`npm run users` (`list`, `add`, `set-role`, `disable`, `enable`; see
+`scripts/users.ts`). Changing a role or disabling a user ends that user's
+sessions at once. Users are never deleted.
+
+Sessions are rows in `user_sessions`, which stores the SHA-256 of each token
+and never the token. Every user session works in the installation's
+organisation workspace (`installation.org_workspace_id`); until that is set,
+nobody is signed in. The demo `sessions` table never authenticates anyone in
+production. Sign-in itself (OIDC with the customer's identity provider) is
+phase P3.
+
+Separation of duties holds per person: an approver cannot decide an
+initiative they requested or reviewed in the current cycle, even after an
+operator changes their role. Production has no standing fast-lane authority,
+so every initiative takes human review.
 
 ## 4. Network
 

@@ -47,7 +47,7 @@ import {
   riskAssessments,
 } from "../db/schema";
 import type { Actor, Domain, LifecycleState, OverlayFlags, Tier } from "../domain/types";
-import { transition, IllegalTransitionError, type AuditEventPayload } from "../lifecycle/transitions";
+import { transition, IllegalTransitionError, type AuditEventPayload, type LifecycleAction } from "../lifecycle/transitions";
 import { runSingleDomainDraft, type RunSingleDomainOptions } from "../workflow/review-run";
 import type { AgentPort } from "../agents/ports";
 import { evaluateCompleteness, type CompletenessGap } from "../intake/completeness";
@@ -61,7 +61,7 @@ import { latestDeployment, operationalDeployment } from "../deployments/selectio
 import { reviewDecisionReadiness } from "../approval/review-readiness";
 import { applicabilityApplies } from "./applicability";
 import { enqueueReviewRequests } from "./notification-service";
-import { ACTOR_DIRECTORY, FAST_LANE_POLICY, SYSTEM_ACTOR, isPersonaKey, reviewerDomainFor } from "./actors";
+import { FAST_LANE_POLICY, SYSTEM_ACTOR, assignedReviewerDomain, ownsInitiative, standingFastLanePolicy } from "./actors";
 import { mutationWorkspaceMismatch } from "./workspace-guard";
 import { lockCurrentReviewCycle, ReviewIntegrityError } from "./review-integrity";
 
@@ -306,11 +306,10 @@ async function lockAuthorizedInitiative(
  */
 function requireRequesterOwnership(
   actor: Actor,
-  initiative: { id: string; slug: string; requester: string },
+  initiative: { id: string; slug: string; requester: string; requesterId?: string | null },
 ): void {
   if (actor.role !== "requester") return;
-  const actorName = isPersonaKey(actor.id) ? ACTOR_DIRECTORY[actor.id].name : actor.id;
-  if (actorName !== initiative.requester) {
+  if (!ownsInitiative(actor, initiative)) {
     throw new IllegalTransitionError(
       `requester '${actor.id}' does not own initiative '${initiative.slug}'`,
       "intake_draft",
@@ -430,6 +429,7 @@ export async function createDraft(db: Db, input: CreateDraftInput): Promise<Crea
       slug,
       title: payload.basics.title,
       requester: requesterName,
+      requesterId: requesterActor.id,
       state: "intake_draft",
       tier: null,
       accountableApprover: null,
@@ -853,12 +853,20 @@ export async function triage(
       completeness.gaps.every((g) => g.level === "ADVISORY") &&
       payload.data.retentionIntent !== null &&
       payload.data.retentionIntent !== undefined;
-    const eligibility = fastLaneEligibility({
+    // A production install has no standing fast-lane authority yet: the
+    // demo's FL-2026-01 names a fictional approver, and a real approval must
+    // never carry a name nobody authorised (external review #40, finding 11).
+    // Without one, every initiative takes human review.
+    const fastLanePolicy = standingFastLanePolicy();
+    const computedEligibility = fastLaneEligibility({
       tier,
       intakeComplete,
       flags,
-      policy: FAST_LANE_POLICY,
+      policy: fastLanePolicy ?? FAST_LANE_POLICY,
     });
+    const eligibility = fastLanePolicy
+      ? computedEligibility
+      : { ...computedEligibility, eligible: false, reasons: [...computedEligibility.reasons, "no standing fast-lane authority is configured"] };
 
     // 3. review_cycle + pending review_decisions per required domain
     const cycleId = `cycle-${randomUUID()}`;
@@ -1049,12 +1057,43 @@ function requireReviewerRole(actor: Actor): void {
  * so route handlers map this to 403 without any additional catch clause.
  */
 function requireReviewerDomainMatch(actor: Actor, domain: Domain): void {
-  const assignedDomain = reviewerDomainFor(actor.id);
+  const assignedDomain = assignedReviewerDomain(actor);
   if (assignedDomain !== domain) {
     throw new IllegalTransitionError(
       `reviewer '${actor.id}' is assigned to '${assignedDomain ?? "none"}', not '${domain}'`,
       "in_review",
       "start_review",
+      actor.role,
+    );
+  }
+}
+
+/**
+ * Separation of duties by person, not only by role. transition() already
+ * allows only the approver role to decide, and a user holds one role, so a
+ * requester cannot approve. That is not enough on its own: an operator can
+ * change a user's role, and then the same person would approve the request
+ * they drafted, or the review they signed. So the decider must not be the
+ * initiative's requester (stable id, migration 0021) nor a reviewer who
+ * signed, returned or abstained in this cycle. Rejection is held to the same
+ * rule: a decision on one's own request is not independent either way.
+ */
+function requireDistinctApprover(
+  actor: Actor,
+  initiative: { slug: string; state: string; requesterId?: string | null },
+  action: LifecycleAction,
+  cycleReviews: { reviewer: string | null; status: string }[],
+): void {
+  const reason = initiative.requesterId && initiative.requesterId === actor.id
+    ? "requested this initiative"
+    : cycleReviews.some((r) => r.reviewer === actor.id && r.status !== "pending")
+      ? "reviewed this initiative in the current cycle"
+      : null;
+  if (reason) {
+    throw new IllegalTransitionError(
+      `'${actor.id}' ${reason} and cannot also decide it`,
+      initiative.state as LifecycleState,
+      action,
       actor.role,
     );
   }
@@ -1363,6 +1402,8 @@ export async function decide(
     // transition() enforces SoD/role FIRST (only an approver may decide) — so
     // a non-approver gets IllegalTransitionError before any completeness rule.
     const result = transition(initiative.state as LifecycleState, action, actor, { ts: nowTs() });
+    requireDistinctApprover(actor, initiative, action, await tx.select({ reviewer: reviewDecisions.reviewer, status: reviewDecisions.status })
+      .from(reviewDecisions).where(eq(reviewDecisions.cycleId, cycle.id)));
 
     if (cycle.closedAt !== null) throw new ConflictError(`review cycle ${cycle.id} is already closed`);
     const reviewSnapshots: Record<string, unknown>[] = [];

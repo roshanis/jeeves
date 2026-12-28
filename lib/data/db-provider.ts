@@ -16,6 +16,7 @@ import { reviewDecisionReadiness } from "@/lib/approval/review-readiness";
 import { overlayFromStoredIntake } from "@/lib/intake/stored-overlay";
 import { resolveThreshold } from "@/lib/controls/evaluate";
 import { actorMatches, displayNameFor } from "@/lib/services/actors";
+import { displayNamesFor } from "@/lib/services/users";
 import { getDb, type Db } from "@/lib/db/client";
 import {
   auditEvents,
@@ -74,6 +75,13 @@ interface PortfolioSnapshot {
   intakes: IntakeVersionRecord[];
   observations: ObservationRecord[];
   auditEvents: AuditEventRecord[];
+  /** Display names of the production users named in the rows above (lib/services/users.ts). Empty in demo. */
+  userNames: Map<string, string>;
+}
+
+/** A stored approver value as a person's name: a production user's, else a demo persona's, else as stored. */
+function nameOf(snap: Pick<PortfolioSnapshot, "userNames">, idOrName: string): string {
+  return snap.userNames.get(idOrName) ?? displayNameFor(idOrName);
 }
 
 function toIso(d: Date): string {
@@ -188,6 +196,7 @@ export class DbDataProvider implements DataProvider {
       auditEvents: snap.auditEvents.filter(
         (event) => event.initiativeId === null || visibleInitiativeIds.has(event.initiativeId),
       ),
+      userNames: snap.userNames,
     };
   }
 
@@ -225,7 +234,16 @@ export class DbDataProvider implements DataProvider {
       this.db.select().from(auditEvents).orderBy(asc(auditEvents.ts), asc(auditEvents.id)),
     ]);
 
+    // Production decisions and events name users by id (usr_...). Resolve the
+    // names once per snapshot; no query runs when no row names a user.
+    const userNames = await displayNamesFor(this.db, [
+      ...initiativeRows.map((r) => r.accountableApprover),
+      ...decisionRows.map((r) => r.approver),
+      ...auditEventRows.map((r) => r.actor),
+    ]);
+
     return {
+      userNames,
       initiatives: initiativeRows,
       riskAssessments: raRows,
       cycles: cycleRows,
@@ -388,7 +406,7 @@ export class DbDataProvider implements DataProvider {
       state: init.state as LifecycleState,
       flags,
       requester: init.requester,
-      accountableApprover: init.accountableApprover ? displayNameFor(init.accountableApprover) : null,
+      accountableApprover: init.accountableApprover ? nameOf(snap, init.accountableApprover) : null,
       domainsRequired: ra ? ra.requiredDomains.length : 0,
       domainsSigned: cycleDecisions.filter((rd) => rd.status === "signed").length,
       domainsAbstained: cycleReviews.filter(row => row.abstention).length,
@@ -487,7 +505,7 @@ export class DbDataProvider implements DataProvider {
       .sort((a, b) => a.decidedAt.getTime() - b.decidedAt.getTime())
       .map((d) => ({
         type: d.type as DecisionRow["type"],
-        approver: displayNameFor(d.approver),
+        approver: nameOf(snap, d.approver),
         at: toIso(d.decidedAt),
         conditions: d.conditions,
         citations: d.citations,
@@ -558,7 +576,7 @@ export class DbDataProvider implements DataProvider {
 
     const events: AuditEventRow[] = eventRows.map((e) => ({
       ts: toIso(e.ts),
-      actor: e.actor,
+      actor: snap.userNames.get(e.actor) ?? e.actor,
       actorRole: e.actorRole,
       action: e.action,
       detail: e.detail,
@@ -730,7 +748,7 @@ export class DbDataProvider implements DataProvider {
               title: init.title,
               tier: (init.tier ?? null) as Tier | null,
               state: init.state,
-              approver: init.accountableApprover ? displayNameFor(init.accountableApprover) : null,
+              approver: init.accountableApprover ? nameOf(snap, init.accountableApprover) : null,
               detail: controlSummary,
               eventTs: null,
             };
@@ -760,7 +778,7 @@ export class DbDataProvider implements DataProvider {
               title: init?.title ?? "(unknown initiative)",
               tier: (init?.tier ?? null) as Tier | null,
               state: init?.state ?? "unknown",
-              approver: displayNameFor(d.approver),
+              approver: nameOf(snap, d.approver),
               detail: extras.join(" — "),
               eventTs: toIso(d.decidedAt),
             };
@@ -842,7 +860,7 @@ export class DbDataProvider implements DataProvider {
               tier: null,
               state: "threshold_changed",
               approver: null,
-              detail: `${e.actor} (${e.actorRole}): ${e.detail}${
+              detail: `${snap.userNames.get(e.actor) ?? e.actor} (${e.actorRole}): ${e.detail}${
                 e.before && e.after ? ` [${e.before} -> ${e.after}]` : ""
               }${reason ? ` — reason: ${reason}` : ""}`,
               eventTs: toIso(e.ts),

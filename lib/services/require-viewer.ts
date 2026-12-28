@@ -15,10 +15,10 @@
  *  - PRODUCTION: a read needs a valid session, resolved by `resolveSession`
  *    (the same resolver the mutation guard uses), and its workspace is the
  *    session's. The `jeeves_workspace` cookie is never read: it is a demo
- *    read-scoping hint, and trusting it would hand out workspaces. Until
- *    single sign-on lands production has no session type, so `resolveSession`
- *    answers nothing and every request is unauthenticated. No session means
- *    401 for an API and a redirect to /sign-in for a page.
+ *    read-scoping hint, and trusting it would hand out workspaces. A
+ *    production session is a signed-in user's (`user_sessions`,
+ *    lib/services/users.ts) in the installation's organisation workspace. No
+ *    session means 401 for an API and a redirect to /sign-in for a page.
  *
  *  - BOTH: a server that failed its boot checks (lib/config/boot-state.ts)
  *    serves nothing: 503 for an API, an error for a page.

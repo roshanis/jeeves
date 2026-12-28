@@ -7,7 +7,7 @@ import type { EvidenceAssessment, EvidenceDocument, EvidenceEntry, EvidencePacke
 import { MAX_FILE_BYTES, MAX_INITIATIVE_BYTES } from '../evidence/types';
 import { EvidenceError, validateDocument } from '../evidence/files';
 import { evidenceStorageLimits, formatCeiling, type EvidenceStorageLimits } from '../evidence/storage-limits';
-import { actorName, reviewerDomainFor } from './actors';
+import { assignedReviewerDomain, ownsInitiative } from './actors';
 import { applicabilityApplies } from './applicability';
 export { EvidenceError } from '../evidence/files';
 export type EvidenceViewer = { actor: Actor; workspaceId: string | null };
@@ -35,7 +35,7 @@ async function initiativeFor(db:Reader, ref:string, viewer:EvidenceViewer, lock=
   return locked;
 }
 function requireOwner(row:typeof initiatives.$inferSelect, viewer:EvidenceViewer, checkState=true) {
-  if(viewer.actor.role!=='requester'||row.requester!==actorName(viewer.actor.id)) throw new EvidenceError(403,'Only the initiative requester may submit evidence.');
+  if(viewer.actor.role!=='requester'||!ownsInitiative(viewer.actor,row)) throw new EvidenceError(403,'Only the initiative requester may submit evidence.');
   if(checkState&&!editableStates.has(row.state)) throw new EvidenceError(409,'This initiative is closed to evidence edits.');
 }
 async function cycleContext(db:Reader, initiativeId:string) {
@@ -69,11 +69,11 @@ async function audit(tx:Tx, initiativeId:string, viewer:EvidenceViewer, action:s
 }
 export async function getEvidence(db:Reader, ref:string, viewer:EvidenceViewer):Promise<EvidenceState> {
   const initiative=await initiativeFor(db,ref,viewer);
-  if(viewer.actor.role==='requester' && initiative.requester!==actorName(viewer.actor.id)) throw new EvidenceError(404,'Evidence workspace not found.');
+  if(viewer.actor.role==='requester' && !ownsInitiative(viewer.actor,initiative)) throw new EvidenceError(404,'Evidence workspace not found.');
   const [documents,context]=await Promise.all([db.select(documentColumns).from(evidenceDocuments).where(eq(evidenceDocuments.initiativeId,initiative.id)).orderBy(desc(evidenceDocuments.createdAt)),cycleContext(db,initiative.id)]);
   const {packets,assessments}=await packetHistory(db,initiative.id,context.cycle?.id??null);
   const submitted=packets.filter(p=>p.status==='submitted'),latest=submitted[0];
-  return {initiativeId:initiative.id,cycleId:context.cycle?.id??null,canEdit:viewer.actor.role==='requester'&&initiative.requester===actorName(viewer.actor.id)&&editableStates.has(initiative.state)&&!context.cycle?.closedAt,reviewerDomain:viewer.actor.role==='reviewer'&&!context.cycle?.closedAt&&!context.decisions.some(d=>d.domain===reviewerDomainFor(viewer.actor.id)&&d.status==='abstained')?reviewerDomainFor(viewer.actor.id):null,
+  return {initiativeId:initiative.id,cycleId:context.cycle?.id??null,canEdit:viewer.actor.role==='requester'&&ownsInitiative(viewer.actor,initiative)&&editableStates.has(initiative.state)&&!context.cycle?.closedAt,reviewerDomain:viewer.actor.role==='reviewer'&&!context.cycle?.closedAt&&!context.decisions.some(d=>d.domain===assignedReviewerDomain(viewer.actor)&&d.status==='abstained')?assignedReviewerDomain(viewer.actor):null,
     documents:documents.map(documentDto),usedBytes:documents.reduce((n,d)=>n+d.byteSize,0),
     requirements:context.requirements.map(r=>{const entry=latest?.entries.find(e=>e.controlId===r.id)??null;const assessment=assessmentFor(r.id,submitted,assessments);return {id:r.id,name:r.name,domain:r.domain,description:r.requiredEvidence,policySource:r.policySource,entry,assessment,status:assessment?.decision??(entry?'submitted':'missing'),signed:context.decisions.some(d=>d.domain===r.domain&&d.status==='signed')};}),
     draft:packets.find(p=>p.status==='draft')?packetDto(packets.find(p=>p.status==='draft')!):null,latest:latest?packetDto(latest):null,
@@ -183,7 +183,7 @@ export async function assessEvidence(db:Db,ref:string,viewer:EvidenceViewer,inpu
     const initiative=await initiativeFor(tx,ref,viewer,true);
     const context=await cycleContext(tx,initiative.id);
     const requirement=context.requirements.find(r=>r.id===input.controlId);
-    if(viewer.actor.role!=='reviewer'||!requirement||reviewerDomainFor(viewer.actor.id)!==requirement.domain)throw new EvidenceError(403,'Only the assigned domain reviewer may assess this evidence.');
+    if(viewer.actor.role!=='reviewer'||!requirement||assignedReviewerDomain(viewer.actor)!==requirement.domain)throw new EvidenceError(403,'Only the assigned domain reviewer may assess this evidence.');
     if(context.decisions.some(d=>d.domain===requirement.domain&&d.status==='abstained'))throw new EvidenceError(409,'Resume this review before assessing evidence.');
     if(context.cycle?.closedAt||!editableStates.has(initiative.state)||context.decisions.some(d=>d.domain===requirement.domain&&d.status==='signed'))throw new EvidenceError(409,'This review is closed to evidence assessments.');
     const {packets,assessments}=await packetHistory(tx,initiative.id,context.cycle?.id??null);
@@ -200,7 +200,7 @@ export async function assessEvidence(db:Db,ref:string,viewer:EvidenceViewer,inpu
 }
 export async function downloadEvidence(db:Db,ref:string,documentId:string,viewer:EvidenceViewer) {
   const initiative=await initiativeFor(db,ref,viewer);
-  if(viewer.actor.role==='requester'&&initiative.requester!==actorName(viewer.actor.id))throw new EvidenceError(404,'Document not found.');
+  if(viewer.actor.role==='requester'&&!ownsInitiative(viewer.actor,initiative))throw new EvidenceError(404,'Document not found.');
   const [doc]=await db.select().from(evidenceDocuments).where(and(eq(evidenceDocuments.id,documentId),eq(evidenceDocuments.initiativeId,initiative.id)));
   if(!doc)throw new EvidenceError(404,'Document not found.');
   return {document:documentDto(doc),bytes:Buffer.from(doc.content)};
