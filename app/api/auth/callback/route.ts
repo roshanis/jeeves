@@ -29,7 +29,7 @@ import { redactDbError } from "@/lib/db/redact-error";
 export const dynamic = "force-dynamic";
 
 /** Where a signed-in user lands. */
-export const SIGNED_IN_PATH = "/inbox";
+const SIGNED_IN_PATH = "/inbox";
 
 export async function GET(req: Request): Promise<Response> {
   const closed = productionDoorClosed();
