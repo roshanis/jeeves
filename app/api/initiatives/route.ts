@@ -54,12 +54,13 @@ export async function POST(req: Request): Promise<Response> {
 
   // A public submitter has no directory entry — they are a stranger, not a
   // demo persona — so the name on the record is the one they typed into the
-  // form. Validated by the payload schema like every other field.
+  // form. Validated by the payload schema like every other field. A signed-in
+  // production user's name comes from their users row (lib/services/users.ts).
   const requesterName = isPersonaKey(guard.actor.id)
     ? ACTOR_DIRECTORY[guard.actor.id as PersonaKey].name
     : guard.actor.role === "public"
       ? parsed.data.basics.requesterName
-      : guard.actor.id;
+      : guard.actor.name ?? guard.actor.id;
 
   const db = getDb();
   let result;
