@@ -62,3 +62,24 @@ describe("AppTopBar", () => {
     expect(screen.getByText(DEMO_BANNER_TEXT)).toBeTruthy();
   });
 });
+
+describe("AppTopBar signed-in user (production)", () => {
+  it("shows the signed-in user and a sign-out form that POSTs to the sign-out route", () => {
+    const { container } = renderWithProviders(
+      <LiveSessionProvider><AppTopBar initiatives={[]} signedInAs="Dana Lee" /></LiveSessionProvider>,
+      { mode: "production" },
+    );
+    expect(screen.getByText("Dana Lee")).toBeTruthy();
+    const form = container.querySelector("form[action='/api/auth/sign-out']") as HTMLFormElement;
+    expect(form.method).toBe("post");
+    expect(form.querySelector("button[type='submit']")?.textContent).toBe("Sign out");
+  });
+
+  it("shows no sign-out without a signed-in user, and never in the demo", () => {
+    const prod = renderWithProviders(<LiveSessionProvider><AppTopBar initiatives={[]} /></LiveSessionProvider>, { mode: "production" });
+    expect(prod.container.querySelector("form[action='/api/auth/sign-out']")).toBeNull();
+    cleanup();
+    const demo = renderWithProviders(<LiveSessionProvider><AppTopBar initiatives={[]} signedInAs="Dana Lee" /></LiveSessionProvider>);
+    expect(demo.container.querySelector("form[action='/api/auth/sign-out']")).toBeNull();
+  });
+});

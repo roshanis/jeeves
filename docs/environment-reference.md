@@ -10,9 +10,8 @@ Two deployment shapes read the same code:
 
 - **Demo** — `JEEVES_MODE=demo`: public playground plus the real-request door.
 - **Production** — `JEEVES_MODE` unset (or anything but `demo`): a single-tenant
-  install. Every demo door answers 404. Users and their sessions exist
-  (see "Production users" below); sign-in through the customer's identity
-  provider is not built yet.
+  install. Every demo door answers 404. People sign in through the
+  customer's identity provider (see "Production users" and "Single sign-on").
 
 "Build" means the value is inlined when `next build` runs and a runtime change
 has no effect. Secrets are marked; never log or commit them.
@@ -80,6 +79,10 @@ driver will actually do, not by what the URL looks like.
 | `DEMO_PASSCODE` | deprecated | ignored | runtime | yes | none | There is no passcode gate. Only the legacy seed for the cookie key when `JEEVES_COOKIE_SECRET` is blank, in demo. | `lib/security/workspace-cookie.ts` |
 | `APP_BASE_URL` | unused | **required** | runtime | no | none | Absolute `https` URL of this install, no credentials. Production metadata and canonical links. | `lib/config/site-metadata.ts`, `lib/config/deployment-mode.ts` |
 | `JEEVES_TENANT_ID` | unused | **required** | runtime | no | none | Identifier of the organisation this install serves. `npm run users -- add` binds a fresh installation to the workspace `org-<JEEVES_TENANT_ID>` (lower-case letters, digits and hyphens). | `lib/config/deployment-mode.ts`, `scripts/users.ts` |
+| `JEEVES_OIDC_ISSUER` | unused | to sign in | runtime | no | none | Issuer URL of the customer's OpenID Connect provider (https); discovery is read from `<issuer>/.well-known/openid-configuration`. All three `JEEVES_OIDC_*` variables or none: a partial set fails the boot check. | `lib/auth/oidc-settings.ts` |
+| `JEEVES_OIDC_CLIENT_ID` | unused | to sign in | runtime | no | none | The client id registered with the provider. Register `<APP_BASE_URL>/api/auth/callback` as its redirect URI. | `lib/auth/oidc-settings.ts` |
+| `JEEVES_OIDC_CLIENT_SECRET` | unused | to sign in | runtime | yes | none | The client secret (sent in the token request body, `client_secret_post`). | `lib/auth/oidc-settings.ts` |
+| `JEEVES_OIDC_TRUST_UNVERIFIED_EMAIL` | unused | optional | runtime | no | `0` | `1` lets a first sign-in match a provisioned user by the `email` claim when the provider sends no `email_verified` claim (Microsoft Entra ID work accounts). An explicit `email_verified: false` is refused either way. | `lib/auth/oidc-settings.ts` |
 
 ### Production users
 
@@ -94,8 +97,25 @@ Sessions are rows in `user_sessions`, which stores the SHA-256 of each token
 and never the token. Every user session works in the installation's
 organisation workspace (`installation.org_workspace_id`); until that is set,
 nobody is signed in. The demo `sessions` table never authenticates anyone in
-production. Sign-in itself (OIDC with the customer's identity provider) is
-phase P3.
+production.
+
+### Single sign-on
+
+People sign in through the customer's OpenID Connect provider (Okta,
+Microsoft Entra ID, Google, Auth0, Amazon Cognito or any provider with
+discovery metadata; SAML-only directories connect through one of those).
+/sign-in shows one button; `/api/auth/sign-in` sends the browser to the
+provider with state, nonce and PKCE, and `/api/auth/callback` exchanges the
+code and verifies the ID token, including its signature. A first sign-in
+matches the user the operator added by e-mail, when the provider vouches for
+the address, and binds the provider's `iss` + `sub` to that user for good.
+Nobody the operator has not added can sign in, and the provider never sets a
+role.
+
+The session is the `__Host-jeeves_session` cookie (HttpOnly, Secure,
+SameSite=Lax, 8 hours). A request authenticated by that cookie must carry an
+`Origin` equal to `APP_BASE_URL` to change anything. "Sign out" in the top
+bar ends the Jeeves session, not the provider's.
 
 Separation of duties holds per person: an approver cannot decide an
 initiative they requested or reviewed in the current cycle, even after an

@@ -1,6 +1,8 @@
 import { unstable_rethrow } from "next/navigation";
 import { getAppProvider, getCurrentWorkspaceId } from "@/app/_lib/data-provider";
 import { logUnexpectedError } from "@/lib/http/log-error";
+import { isProductionMode } from "@/lib/config/deployment-mode";
+import { requireViewer } from "@/lib/services/require-viewer";
 import { AppTopBar } from "./app-topbar";
 
 // Async server wrapper that loads the ⌘K palette's search index and hands it
@@ -26,12 +28,19 @@ import { AppTopBar } from "./app-topbar";
 // Next control-flow errors (redirect, notFound) are rethrown.
 export async function ConsoleTopBar() {
   let initiatives: Array<{ slug: string; title: string }> = [];
+  // Production shows who is signed in and a way out. requireViewer is
+  // memoized per render, so this is the same lookup the workspace read makes.
+  let signedInAs: string | null = null;
   try {
     const viewerWorkspaceId = await getCurrentWorkspaceId();
+    if (isProductionMode()) {
+      const { actor } = await requireViewer();
+      signedInAs = actor?.name ?? null;
+    }
     initiatives = await getAppProvider().listInitiativeIndex({ viewerWorkspaceId });
   } catch (error) {
     unstable_rethrow(error);
     logUnexpectedError("Console top bar index unavailable", error);
   }
-  return <AppTopBar initiatives={initiatives} />;
+  return <AppTopBar initiatives={initiatives} signedInAs={signedInAs} />;
 }
