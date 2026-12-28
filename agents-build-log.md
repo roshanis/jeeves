@@ -1857,3 +1857,16 @@ Hard rules: no violations found.
 - Migrations: 0021's `when` is above 0016-0020's. Merge #32 and #37 before migrating any database with 0021, since drizzle skips a lower `when` once a higher one is applied.
 - P3 (OIDC sign-in) is the stacked PR on this branch.
 - Inbox "my initiatives" still filters by display name (components/jeeves/role-aware-inbox.tsx); production reviewer rows show user ids, not names.
+
+## [AGENT: Claude] [2026-12-28T23:55Z]
+### Action: implementer: phase P3, single sign-on through the customer's OpenID Connect provider (human picked "OIDC only (openid-client)", 2026-12-28)
+### Files changed: lib/auth/* (settings, flow cookie, openid-client wrapper, user matching, HTTP helpers, same-origin check), app/api/auth/{sign-in,callback,sign-out}/route.ts, lib/security/session-cookie-name.ts, lib/services/route-guard.ts, proxy.ts, lib/config/deployment-mode.ts, app/sign-in/page.tsx, components/jeeves/app-topbar.tsx, components/jeeves/console-top-bar.tsx, docs/environment-reference.md, package.json, package-lock.json, tests.
+### Diff summary:
+- Authorization code + PKCE + nonce through openid-client 6.9.1, with enableNonRepudiationChecks so the ID token signature is verified too.
+- First sign-in binds iss+sub to a user the operator provisioned, by a vouched e-mail; nobody else signs in; roles never come from the provider.
+- __Host-jeeves_session cookie (HttpOnly, Secure, SameSite=Lax); production reads only it; cookie-authenticated mutations need Origin = APP_BASE_URL.
+- /sign-in button and refusal messages; production top bar shows the user and Sign out.
+### Verified: oidc-flow.test.ts runs the real routes and openid-client against a stubbed provider with RS256 tokens (24 tests); the foreign-key test failed until signature checks were enabled. Five guards were each removed once and their tests failed (CSRF, bind-once, flow-cookie signature, cross-site sign-out, vouched e-mail). Full unit suite 3,491 tests: 6 failed on the first run, all route-inventory or cookie-name expectations, fixed and those files re-run green (76 tests). Typecheck and lint clean. Real-PostgreSQL suite and Playwright not run here.
+### Recommendations / Next steps:
+- Not built: roles from IdP group claims, a users admin screen, sign-in/sign-out audit events, provider single logout.
+- Try it against a real provider (Entra ID or Okta test tenant) before the AWS phase.
