@@ -10,7 +10,7 @@ const MED_HIGH_BASE: readonly Domain[] = [
   "legal",
 ];
 
-const ALL_DOMAINS: readonly Domain[] = [
+export const ALL_DOMAINS: readonly Domain[] = [
   "legal",
   "procurement",
   "tech-architecture",

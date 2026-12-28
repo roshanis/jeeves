@@ -91,6 +91,17 @@ export type LifecycleState =
 export interface Actor {
   id: string;
   role: ActorRole;
+  /**
+   * Display name, for a signed-in production user (lib/services/users.ts).
+   * Unset for demo personas, whose names come from the persona directory.
+   */
+  name?: string;
+  /**
+   * The one governance domain a production reviewer signs for. Unset for
+   * demo personas (their standing assignment is in the persona directory)
+   * and for every other role.
+   */
+  reviewerDomain?: Domain | null;
 }
 
 /** A single telemetry observation point for a control's monitored metric. */
