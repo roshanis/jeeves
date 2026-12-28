@@ -57,13 +57,29 @@ afterEach(() => {
 
 describe("database gate on every route handler", () => {
   it("finds the handlers (guards the walker itself)", () => {
-    expect(handlers.length).toBe(41);
+    expect(handlers.length).toBe(44);
     for (const needle of ["session/route", "public-session/route", "public-intake/route", "cron/monitor/route", "detail-data/route"]) {
       expect(handlers.some((h) => h.file.includes(needle))).toBe(true);
     }
   });
 
-  it.each(handlers.filter((h) => !h.file.endsWith("/api/health/route.ts")).map((h) => [h.file.slice(REPO.length), h.method, h]))(
+  // The sign-in routes exist in production only. In the demo, which is where
+  // this gate exists, they are closed doors that answer 404 before anything
+  // else and never reach the database (checked below).
+  const isSignInRoute = (h: { file: string }) => h.file.includes("/app/api/auth/");
+
+  it.each(handlers.filter(isSignInRoute).map((h) => [h.file.slice(REPO.length), h.method, h]))(
+    "%s %s is a closed door in the demo: 404, no database call",
+    async (_path, method, h) => {
+      const handler = h as { file: string; method: string };
+      const mod = (await moduleFor(handler.file)!()) as Record<string, (req: Request) => Promise<Response>>;
+      const res = await mod[method as string]!(new Request("http://localhost/api/x", { method: method as string, headers: { origin: "http://localhost" } }));
+      expect(res.status).toBe(404);
+      expect(dbCalls).toEqual([]);
+    },
+  );
+
+  it.each(handlers.filter((h) => !h.file.endsWith("/api/health/route.ts") && !isSignInRoute(h)).map((h) => [h.file.slice(REPO.length), h.method, h]))(
     "%s %s answers 503 with Retry-After and never opens the database",
     async (_path, method, h) => {
       const handler = h as { file: string; method: string };
