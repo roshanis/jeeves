@@ -39,6 +39,7 @@ function handlerBodies(source: string): { method: string; body: string }[] {
 const NOT_GUARDED: Record<string, string> = {
   "POST app/api/session/route.ts": "persona door: issues the playground session, rate-limited per client",
   "POST app/api/public-session/route.ts": "real-request door: issues the public-role session, rate-limited per client",
+  "POST app/api/auth/sign-out/route.ts": "production sign-out: ends the caller's own session, same-origin only, 404 in the demo",
 };
 
 describe("mutation gate inventory", () => {

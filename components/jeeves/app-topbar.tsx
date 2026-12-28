@@ -59,7 +59,14 @@ export function deriveBreadcrumb(pathname: string): string {
  * status (demo-mode chip), and the persona switcher. Restrained
  * charcoal-on-white; no gradients.
  */
-export function AppTopBar({ initiatives }: { initiatives: PaletteInitiative[] }) {
+export function AppTopBar({
+  initiatives,
+  signedInAs = null,
+}: {
+  initiatives: PaletteInitiative[];
+  /** Production: the signed-in user's name, shown with a sign-out button. */
+  signedInAs?: string | null;
+}) {
   const pathname = usePathname();
   const breadcrumb = deriveBreadcrumb(pathname ?? "");
   // Production has no fictional payer to disclaim and no passwordless personas
@@ -154,6 +161,17 @@ export function AppTopBar({ initiatives }: { initiatives: PaletteInitiative[] })
                 <RoleSwitcher />
               </div>
             </>
+          ) : signedInAs ? (
+            // A plain form POST: it works before hydration, and the browser
+            // sends the Origin header that the sign-out route checks.
+            <form method="post" action="/api/auth/sign-out" className="flex min-w-0 items-center gap-2 pl-1.5 sm:pl-2.5">
+              <span className="hidden max-w-40 truncate text-xs text-muted-foreground sm:inline" data-slot="signed-in-as">
+                {signedInAs}
+              </span>
+              <button type="submit" className="touch-min rounded-md px-2 text-xs font-medium hover:bg-muted">
+                Sign out
+              </button>
+            </form>
           ) : null}
         </div>
       </header>

@@ -17,7 +17,8 @@ import { isProductionMode } from "../config/deployment-mode";
 import { DbTokenBucketRateLimiter } from "../security/db-rate-limit";
 import { issueSession } from "../security/session";
 import { DAILY_TOKEN_CAP, DbBudgetStore, reserve, type BudgetStore } from "../security/budget";
-import { SESSION_COOKIE_NAME } from "../security/session-cookie-name";
+import { PRODUCTION_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME } from "../security/session-cookie-name";
+import { isSameSiteProductionRequest } from "../auth/same-origin";
 import { validateInputSize, type FieldLimit, type InputGap } from "../security/input-limits";
 import { PUBLIC_PERSONA_PREFIX, isPersonaKey, resolveActor } from "./actors";
 import type { Actor } from "../domain/types";
@@ -464,15 +465,18 @@ export function extractSessionToken(req: Request): string | null {
     return bearer.includes("\u0000") ? null : bearer;
   }
   const cookieHeader = req.headers.get("cookie");
+  // Each mode reads its own cookie: the demo's persona/public session, or a
+  // production sign-in (app/api/auth/callback). Neither is read in the other.
+  const cookieName = isProductionMode() ? PRODUCTION_SESSION_COOKIE_NAME : SESSION_COOKIE_NAME;
   if (cookieHeader) {
     const match = cookieHeader
       .split(";")
       .map((p) => p.trim())
-      .find((p) => p.startsWith(`${SESSION_COOKIE_NAME}=`));
+      .find((p) => p.startsWith(`${cookieName}=`));
     if (match) {
       // A stray "%" must read as "no session", not throw into a 500.
       try {
-        const cookie = decodeURIComponent(match.slice(SESSION_COOKIE_NAME.length + 1));
+        const cookie = decodeURIComponent(match.slice(cookieName.length + 1));
         return cookie.includes("\u0000") ? null : cookie;
       } catch {
         return null;
@@ -615,6 +619,13 @@ export async function runMutationGuard(
   if (readOnlyFailure) return { ok: false, failure: readOnlyFailure };
 
   const token = extractSessionToken(req);
+  // A production browser authenticates with its sign-in cookie, which the
+  // browser attaches by itself: refuse it on a request from another origin
+  // (CSRF), before the session is even looked up. A bearer header cannot be
+  // attached cross-site, so it needs no such check.
+  if (token && isProductionMode() && !req.headers.get("authorization") && !isSameSiteProductionRequest(req)) {
+    return { ok: false, failure: { kind: "unauthorized", status: 403, message: "cross-site request refused" } };
+  }
   const { actor, workspaceId } = await resolveSession(token);
   if (!actor || !workspaceId) {
     return { ok: false, failure: { kind: "unauthorized", status: 401, message: "invalid or missing session" } };

@@ -8,14 +8,16 @@
 // beside the data, which is why a route this matcher forgot is still gated.
 import { NextResponse, type NextRequest } from "next/server";
 import { productionRouteDecision } from "./lib/config/production-routes";
-import { SESSION_COOKIE_NAME } from "./lib/security/session-cookie-name";
+import { PRODUCTION_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME } from "./lib/security/session-cookie-name";
 
 // Never let a CDN keep a status it learned for a request without a cookie.
 const NO_STORE = { "Cache-Control": "no-store" };
 
 export function proxy(request: NextRequest): NextResponse {
   const hasCredential =
-    !!request.cookies.get(SESSION_COOKIE_NAME)?.value || !!request.headers.get("authorization");
+    !!request.cookies.get(SESSION_COOKIE_NAME)?.value ||
+    !!request.cookies.get(PRODUCTION_SESSION_COOKIE_NAME)?.value ||
+    !!request.headers.get("authorization");
   const decision = productionRouteDecision(request.nextUrl.pathname, hasCredential);
 
   switch (decision.kind) {

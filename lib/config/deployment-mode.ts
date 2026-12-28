@@ -13,6 +13,7 @@
 import { selectDriver } from "../db/driver-select";
 import { runtimeDatabaseUrl } from "../db/runtime-config";
 import { DB_TLS_OPT_OUT_VALUE, databaseTlsPosture, unverifiedDatabaseProblem } from "../db/tls-posture";
+import { oidcProblems } from "../auth/oidc-settings";
 
 export type DeploymentMode = "demo" | "production";
 
@@ -165,6 +166,10 @@ export function assertProductionConfig(env: Env = process.env): void {
   } else if (hops === "malformed") {
     problems.push("JEEVES_TRUSTED_PROXY_HOPS must be a non-negative integer or none (none with no proxy in front, 0 on Vercel, 1 behind an AWS ALB, 2 behind CloudFront and an ALB)");
   }
+
+  // Single sign-on is optional at boot (without it nobody can sign in, and
+  // /sign-in says so), but a partial or malformed set is always a mistake.
+  problems.push(...oidcProblems(env));
 
   if (problems.length > 0) throw new ProductionConfigError(problems);
 }

@@ -245,7 +245,8 @@ describe("production: no session, no read", () => {
 
     it("returns the viewer for a valid session carried in the request headers", async () => {
       fakeSession.resolve = async () => ({ actor: PROGRAM, workspaceId: "ws_org_0123456789" });
-      next.headers = new Headers({ cookie: `jeeves_session=page-token; jeeves_workspace=ignored` });
+      // Production reads its own sign-in cookie, never the demo's jeeves_session.
+      next.headers = new Headers({ cookie: `jeeves_session=demo-token; __Host-jeeves_session=page-token; jeeves_workspace=ignored` });
       await expect(requireViewer()).resolves.toEqual({ actor: PROGRAM, workspaceId: "ws_org_0123456789" });
       expect(fakeSession.tokens).toEqual(["page-token"]);
     });
