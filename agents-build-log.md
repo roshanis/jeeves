@@ -1843,3 +1843,17 @@ Hard rules: no violations found.
 ### Recommendations / Next steps:
 - Codex: a new browser storage key needs a line on the privacy page and an entry in the storage-key test in tests/ui/site-essentials.test.tsx.
 - Owner: bump LEGAL_LAST_UPDATED when you have read the new bullet; the operator queue's own sessionStorage token (`jeeves_operator_token`) is not listed, since only the operator holds it.
+
+## [AGENT: Claude] [2026-12-28T22:40Z]
+### Action: implementer: phase P2, production users and approvals by user id (human "1 and 4 parallel", 2026-12-28)
+### Files changed: drizzle/0021_users.sql, drizzle/meta/_journal.json, lib/db/schema.ts, lib/services/users.ts (+test), lib/services/route-guard.ts, lib/services/require-viewer.ts, lib/services/actors.ts, lib/services/initiative-service.ts, lib/services/evidence-service.ts, lib/data/db-provider.ts, lib/domain/types.ts, lib/triage/routing.ts, app/api/initiatives/route.ts, scripts/users.ts (+test), package.json, docs/environment-reference.md, new tests app/api/__tests__/production-user-sessions.test.ts and lib/services/production-identity.test.ts, two old-schema tests adjusted.
+### Diff summary:
+- users (one role, reviewer domain, status, IdP identity slots) and user_sessions (SHA-256 of the token only); initiatives.requester_id.
+- Production resolveSession reads user_sessions and places the user in installation.org_workspace_id; the demo sessions table is never read there.
+- Ownership by requester_id; decide() refuses the requester and any reviewer of the current cycle; reviewer domain from the users row; no FL-2026-01 fast lane in production; read model shows production users by name.
+- npm run users: list, add, set-role, disable, enable; the first add binds the stamp to org-<JEEVES_TENANT_ID>.
+### Verified: tests first; each new guard was removed once and its test failed (SoD 2 tests, fast lane 1, ownership 8, reviewer domain 1, read-model names 1, disabled-user session 1, stamp mode 1). Full unit suite 3,441 tests: 3 failed on the first run (two old-schema tests and the journal idx invariant), fixed, and those files re-run green (216 tests). Typecheck and lint clean. Real-PostgreSQL suite not run here.
+### Recommendations / Next steps:
+- Migrations: 0021's `when` is above 0016-0020's. Merge #32 and #37 before migrating any database with 0021, since drizzle skips a lower `when` once a higher one is applied.
+- P3 (OIDC sign-in) is the stacked PR on this branch.
+- Inbox "my initiatives" still filters by display name (components/jeeves/role-aware-inbox.tsx); production reviewer rows show user ids, not names.
