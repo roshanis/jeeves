@@ -208,7 +208,7 @@ hosted demo.
 | `OPENAI_REASONING_EFFORT` | Reasoning effort for the `agents-sdk` runtime | `low` — demo latency over depth |
 | `JEEVES_DEEP_REVIEW` | `1` makes `draftReview` a tool-using loop that reads the policy corpus first (`agents-sdk` runtime only) | Standard single-call drafting |
 | `PHOENIX_ENDPOINT` | Monitoring shows a configured telemetry connector | "Synthetic telemetry (demo)" — in-repo synthetic series |
-| `CRON_SECRET` | `GET /api/cron/monitor` runs scheduled monitoring (bearer-authenticated; wired to a 6-hourly Vercel cron in `vercel.json`) | The cron endpoint returns 503; the manual `POST /api/monitor/run` admin action still works |
+| `CRON_SECRET` | `GET /api/cron/monitor` runs scheduled monitoring (bearer-authenticated; wired to a daily Vercel cron in `vercel.json`) | The cron endpoint returns 503; the manual `POST /api/monitor/run` admin action still works |
 
 ### Agent runtimes — two implementations, one port
 
